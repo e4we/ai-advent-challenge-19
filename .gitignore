@@ -1,0 +1,4 @@
+/.claude
+*.exe
+golang_summary.md
+.env
