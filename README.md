@@ -20,7 +20,7 @@ search → summarize → save_to_file
 │  │  API      │◄──────────────────  "Go — язык от Google..."   │
 │  │          │                                                │
 │  │          │    tool_use: summarize                          │
-│  │          │──────────────────►  toolSummarize(text, 150)    │
+│  │          │──────────────────►  toolSummarize(text, 500)    │
 │  │          │◄──────────────────  "Go — компилируемый..."     │
 │  │          │                                                │
 │  │          │    tool_use: save_to_file                       │
@@ -58,8 +58,8 @@ Claude сам берёт результат предыдущего инстру�
 `tool_result`) и передаёт его как входной параметр следующего. Например:
 
 - `search` вернул 500 символов текста
-- Claude вызывает `summarize(text=<результат search>, max_length=150)`
-- `summarize` вернул 150 символов
+- Claude вызывает `summarize(text=<результат search>, max_length=500)`
+- `summarize` вернул сокращённый текст
 - Claude вызывает `save_to_file(filename="...", content=<результат summarize>)`
 
 ## Структура кода
@@ -68,7 +68,6 @@ Claude сам берёт результат предыдущего инстру�
 main.go
 ├── Входные структуры       — SearchInput, SummarizeInput, SaveToFileInput
 ├── Бизнес-логика            — toolSearch(), toolSummarize(), toolSaveToFile()
-├── Генерация JSON Schema    — generateSchema[T]()
 ├── Определение инструментов — buildTools()
 ├── Диспетчер                — executeTool(name, input)
 ├── Агентный цикл            — runPipeline(ctx, client, prompt)
@@ -78,12 +77,11 @@ main.go
 ## Запуск
 
 ```bash
-# 1. Установите Go 1.22+
+# 1. Установите Go 1.23+
 # 2. Задайте API-ключ
 export ANTHROPIC_API_KEY="sk-ant-..."
 
 # 3. Инициализируйте зависимости
-cd mcp-pipeline
 go mod tidy
 
 # 4. Запустите
@@ -106,14 +104,14 @@ go run main.go
 --- Шаг 2: запрос к Claude ---
    stop_reason: tool_use
    🔧 Вызов инструмента: summarize (id=toolu_yyy)
-  📝 summarize(text_len=382, max_length=150)
-  ← результат: 153 символов
+  📝 summarize(text_len=382, max_length=500)
+  ← результат: 382 символов
 
 --- Шаг 3: запрос к Claude ---
    stop_reason: tool_use
    🔧 Вызов инструмента: save_to_file (id=toolu_zzz)
-  💾 save_to_file(filename="golang_summary.txt", content_len=153)
-  ← Файл 'golang_summary.txt' успешно сохранён (153 байт).
+  💾 save_to_file(filename="golang_summary.md", content_len=382)
+  ← Файл 'golang_summary.md' успешно сохранён (382 байт).
 
 --- Шаг 4: запрос к Claude ---
    stop_reason: end_turn
@@ -124,7 +122,7 @@ go run main.go
 ═══════════════════════════════════════════════
 
 --- Проверка результата ---
-📄 Содержимое golang_summary.txt:
+📄 Содержимое golang_summary.md:
 Go (Golang) — компилируемый язык от Google с простым синтаксисом...
 ```
 
@@ -134,29 +132,20 @@ Go (Golang) — компилируемый язык от Google с просты�
 |---|---|
 | Автоматическое выполнение цепочки | Все 3 инструмента вызваны последовательно без ручного вмешательства |
 | Корректность передачи данных | `summarize` получил текст из `search`; `save_to_file` получил текст из `summarize` |
-| Файл создан | `golang_summary.txt` существует и содержит суммаризированный текст |
+| Файл создан | `golang_summary.md` существует и содержит суммаризированный текст |
 | Цикл завершается | `stop_reason: end_turn` после последнего инструмента |
 
 ## Ключевые моменты реализации
 
-### 1. JSON Schema через дженерики
+### 1. JSON Schema через map[string]any
 
-```go
-func generateSchema[T any]() anthropic.ToolInputSchemaParam {
-    reflector := &jsonschema.Reflector{AllowAdditionalProperties: false}
-    var v T
-    schema := reflector.Reflect(v)
-    // ...
-}
-```
-
-Библиотека `invopop/jsonschema` автоматически генерирует схему из Go-структуры
-с тегами `jsonschema:"required,description=..."`.
+Схемы инструментов задаются напрямую как `map[string]any` в `ToolInputSchemaParam`,
+без внешних библиотек для генерации схем.
 
 ### 2. Сборка истории сообщений
 
 Каждый шаг цикла добавляет в `messages`:
-- Ответ ассистента (включая `tool_use` блоки)
+- Ответ ассистента через `resp.ToParam()`
 - Результат выполнения инструмента (`tool_result`)
 
 Это критично — Claude нужна полная история, чтобы знать, какой инструмент
@@ -166,6 +155,12 @@ func generateSchema[T any]() anthropic.ToolInputSchemaParam {
 
 Системный промпт объясняет Claude порядок вызова инструментов. Без него
 модель может вызвать все инструменты параллельно или пропустить шаги.
+
+## Стек
+
+- **Go** 1.23+
+- **anthropic-sdk-go** v1.19.0
+- **Модель:** Claude Haiku 4.5
 
 ## Расширение проекта
 
